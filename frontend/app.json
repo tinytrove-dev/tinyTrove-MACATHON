@@ -53,6 +53,12 @@
       ],
       "expo-secure-store",
       "expo-status-bar"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "65a1f61b-4df1-49ab-91fb-04941b60c96d"
+      }
+    },
+    "owner": "cameron77"
   }
 }
