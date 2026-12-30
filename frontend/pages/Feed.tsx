@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -16,8 +16,16 @@ import { timeAgo } from "../lib/timeAgo";
 
 const PAGE_SIZE = 20;
 
-export default function Feed({ userId, onPostSelect, onRequireSignIn }) {
+export default function Feed({ userId, onPostSelect, onRequireSignIn, scrollToTopSignal = 0 }) {
+  const listRef = useRef<FlatList>(null);
   const [items, setItems] = useState<any[]>([]);
+
+  // Tapping the Feed tab while already on it scrolls back to the top
+  useEffect(() => {
+    if (scrollToTopSignal > 0) {
+      listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    }
+  }, [scrollToTopSignal]);
   const [mode, setMode] = useState("popular");
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -147,6 +155,7 @@ export default function Feed({ userId, onPostSelect, onRequireSignIn }) {
   return (
     <View style={styles.page}>
       <FlatList
+        ref={listRef}
         data={items}
         keyExtractor={(item) => String(item.id)}
         renderItem={renderItem}

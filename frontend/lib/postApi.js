@@ -2,6 +2,7 @@ import { axiosInstance } from "./axios";
 
 // The signed-in user is taken from the session token, so no userId is sent.
 export const postApi = {
+  /** @param {number | null} [price] */
   createPost: async (image, description, location, tags, price = null) => {
     try {
       const response = await axiosInstance.post("/post/create-post", {
@@ -64,11 +65,6 @@ export const postApi = {
   addComment: async (postId, body) => {
     const response = await axiosInstance.post(`/post/${postId}/comments`, { body });
     return response.data;
-  },
-  // bucket: "Posts" | "ProfilePictures". Returns the image's public URL.
-  uploadImage: async (bucket, base64) => {
-    const response = await axiosInstance.post("/post/upload-image", { bucket, base64 });
-    return response.data.url;
   },
   // bucket: "Posts" | "ProfilePictures". base64 is the image's base64 data.
   // The backend uploads it as the signed-in user and returns the image's public URL.

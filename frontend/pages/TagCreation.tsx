@@ -38,7 +38,6 @@ export default function CreateTag({ userId, communityId, onGoBack }) {
       // This allows the backend to link this tag to the specific community
       await postApi.createTag(name, description, photoUrl, communityId);
       
-      Alert.alert("Success", "Tag Created!");
       onGoBack();
     } catch (error) {
       // Catching the 400 error we saw earlier and showing the server's message

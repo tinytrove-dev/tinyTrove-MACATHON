@@ -21,9 +21,9 @@ export function ProfileScreen({
   onCreateCommunity
 }) {
   const [loading, setLoading] = useState(true);
-  const [profile, setProfile] = useState(null);
-  const [posts, setPosts] = useState([]);
-  const [communities, setCommunities] = useState([]);
+  const [profile, setProfile] = useState<any>(null);
+  const [posts, setPosts] = useState<any[]>([]);
+  const [communities, setCommunities] = useState<any[]>([]);
   const [activeTab, setActiveTab] = useState("posts");
   const [refreshKey, setRefreshKey] = useState(0);
   const [uploading, setUploading] = useState(false);
@@ -56,11 +56,11 @@ export function ProfileScreen({
   async function handleSignOut() {
     try {
       await authApi.signOut();
-      Alert.alert("Success", "You have been signed out");
-      onLogout();
     } catch (error) {
-      Alert.alert("Error", error.message);
+      // The local session is cleared either way, so still sign out on this device
+      console.warn("Sign-out request failed", error);
     }
+    onLogout();
   }
 
   const pickAndUploadImage = async () => {
@@ -109,10 +109,15 @@ export function ProfileScreen({
       {/* --- HEADER --- */}
       <View style={styles.header}>
         <View style={styles.headerRow}>
-          <Image
-            source={{ uri: profile?.avatar_url || "https://via.placeholder.com/160" }}
-            style={styles.avatar}
-          />
+          {profile?.avatar_url ? (
+            <Image source={{ uri: profile.avatar_url }} style={styles.avatar} />
+          ) : (
+            <View style={[styles.avatar, styles.avatarPlaceholder]}>
+              <Text style={styles.avatarInitial}>
+                {(profile?.display_name || profile?.username || "?").charAt(0).toUpperCase()}
+              </Text>
+            </View>
+          )}
           <View style={styles.profileDetails}>
             <Text style={styles.displayName}>{profile?.display_name || "Collector"}</Text>
             <Text style={styles.username}>@{profile?.username || "username"}</Text>
@@ -216,6 +221,8 @@ const styles = StyleSheet.create({
   header: { padding: 20, paddingTop: 60, backgroundColor: "#FFD09A" },
   headerRow: { flexDirection: "row", alignItems: "center" },
   avatar: { width: 90, height: 90, borderRadius: 45, borderWidth: 3, borderColor: "#FFF8F0" },
+  avatarPlaceholder: { backgroundColor: "#71A5D3", justifyContent: "center", alignItems: "center" },
+  avatarInitial: { color: "#fff", fontSize: 36, fontWeight: "bold" },
   profileDetails: { flex: 1, marginLeft: 15 },
   displayName: { fontSize: 20, fontWeight: "bold", color: "#333" },
   username: { fontSize: 14, color: "#5a2835", marginBottom: 10 },

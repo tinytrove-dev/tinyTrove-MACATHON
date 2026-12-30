@@ -17,7 +17,6 @@ export default function CreateCommunity({ userId, onGoBack }) {
     setLoading(true);
     try {
       await postApi.createCommunity(name, description);
-      Alert.alert("Success", "Trove Created!");
       onGoBack(); // Go back to profile
     } catch (error) {
       Alert.alert("Error", error.message);

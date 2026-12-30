@@ -118,7 +118,6 @@ export function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (user: any) =>
     setLoading(true);
     try {
       const response = await authApi.signIn(email, password);
-      Alert.alert('Success', 'You are signed in!');
       onLoginSuccess(response.user);
     } catch (error: any) {
       Alert.alert('Error', error.response?.data?.error || error.message);
@@ -139,7 +138,6 @@ export function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (user: any) =>
     try {
       const response = await authApi.signUp(email, password, username, displayName);
       if (response.session) {
-        Alert.alert('Success', 'Welcome to tinyTrove!');
         onLoginSuccess(response.user);
       } else {
         Alert.alert('Almost there', 'Check your email to verify your account, then sign in.');

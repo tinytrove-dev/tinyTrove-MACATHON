@@ -51,7 +51,6 @@ export default function CommunityDetail({
     setActionLoading(true);
     try {
       await authApi.joinCommunity(community.id);
-      Alert.alert("Success", "Welcome to the Club!");
       setLocalMemberStatus("member");
     } catch (error) {
       Alert.alert("Error", error.message || "Could not join community");

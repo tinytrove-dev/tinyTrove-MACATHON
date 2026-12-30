@@ -1,13 +1,16 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { StatusBar } from "expo-status-bar";
 import {
   StyleSheet,
   Text,
   View,
   Pressable,
-  Image
+  Image,
+  ActivityIndicator,
+  BackHandler,
+  PanResponder,
 } from "react-native";
-import { setOnSessionExpired } from "./lib/axios";
+import { setOnSessionExpired, restoreSession } from "./lib/axios";
 
 // --- SCREENS ---
 import { LoginScreen } from './pages/Login';
@@ -43,10 +46,13 @@ export default function App() {
   // Auth State
   const [session, setSession] = useState(null);
   const [userId, setUserId] = useState(null);
+  const [restoring, setRestoring] = useState(true); // loading the saved sign-in
 
   // Navigation State
   const [route, setRoute] = useState<{ page: string; item: any }>(HOME_ROUTE);
   const [history, setHistory] = useState<{ page: string; item: any }[]>([]);
+  // Bumped when Feed is tapped while already showing, to scroll it to the top
+  const [feedScrollSignal, setFeedScrollSignal] = useState(0);
 
   const navigate = (page: string, item: any = null) => {
     setHistory((prev) => [...prev, route]);
@@ -59,15 +65,67 @@ export default function App() {
   };
 
   const openTab = (page) => {
+    if (page === "feed" && route.page === "feed") {
+      setFeedScrollSignal((n) => n + 1);
+    }
     setHistory([]);
     setRoute({ page, item: null });
   };
+
+  // After posting, show the new post; going back lands on the profile
+  const handlePosted = (post) => {
+    setHistory([{ page: "profile", item: null }]);
+    setRoute({ page: "postDetail", item: post });
+  };
+
+  // Gestures and the hardware back button are set up once, so they read
+  // the latest navigation state through this ref
+  const canGoBack = history.length > 0 || route.page !== "feed";
+  const hasHistory = history.length > 0; // the ← button is showing
+  const backRef = useRef({ canGoBack, hasHistory, goBack });
+  backRef.current = { canGoBack, hasHistory, goBack };
+
+  // Android back button: go back a page instead of closing the app
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (!backRef.current.canGoBack) return false; // on the feed: let Android close the app
+      backRef.current.goBack();
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Swipe right from the left edge to go back, like iOS apps.
+  // Only claims the touch once it's clearly a horizontal drag from the edge,
+  // so taps and normal scrolling are unaffected.
+  const swipeBack = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_, g) =>
+        backRef.current.hasHistory && g.x0 < 30 && g.dx > 12 && Math.abs(g.dy) < g.dx / 2,
+      onPanResponderRelease: (_, g) => {
+        if (g.dx > 70 || g.vx > 0.5) backRef.current.goBack();
+      },
+      onPanResponderTerminationRequest: () => false,
+    })
+  ).current;
 
   const handleLogout = () => {
     setSession(null);
     setUserId(null);
     openTab("feed");
   };
+
+  // Stay signed in across launches
+  useEffect(() => {
+    restoreSession()
+      .then((user) => {
+        if (user) {
+          setSession(user);
+          setUserId(user.id);
+        }
+      })
+      .finally(() => setRestoring(false));
+  }, []);
 
   // Send the user back to the feed as a guest if their session can't be refreshed
   useEffect(() => {
@@ -110,7 +168,7 @@ export default function App() {
           />
         );
       case "post":
-        return <Post userId={userId} setActivePage={openTab} />;
+        return <Post userId={userId} onPosted={handlePosted} />;
       case "search":
         return (
           <Search
@@ -195,6 +253,15 @@ export default function App() {
     .map((r) => r.page)
     .find((p) => tabs.some((tab) => tab.key === p));
 
+  if (restoring) {
+    return (
+      <View style={[styles.container, styles.centered]}>
+        <StatusBar style="light" />
+        <ActivityIndicator size="large" color="#71A5D3" />
+      </View>
+    );
+  }
+
   return (
     <SafeAreaView edges={["bottom"]} style={styles.container}>
       <StatusBar style="light" />
@@ -217,11 +284,12 @@ export default function App() {
         )}
       </View>
 
-      <View style={styles.mainContent}>
+      <View style={styles.mainContent} {...swipeBack.panHandlers}>
         {feedInStack && (
           <View style={[styles.feedLayer, !showsFeed && styles.hidden]}>
             <Feed
               userId={userId}
+              scrollToTopSignal={feedScrollSignal}
               onPostSelect={(post) => navigate("postDetail", post)}
               onRequireSignIn={requireSignIn}
             />
@@ -249,6 +317,7 @@ export default function App() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#211A19" },
+  centered: { justifyContent: "center", alignItems: "center" },
   header: {
     paddingTop: 0,
     paddingBottom: 0,

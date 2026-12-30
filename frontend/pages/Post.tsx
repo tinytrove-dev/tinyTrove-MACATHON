@@ -16,84 +16,79 @@ import { postApi } from "../lib/postApi";
 import ImageUploader from "../components/ImageUpload";
 import { useKeyboardScroll } from "../lib/useKeyboardScroll";
 
-// If using TypeScript (.tsx), use: export default function Post({ userId }: { userId: string })
-export default function Post({ userId, setActivePage }) {
-  const [title, setTitle] = useState("");
+type FieldKey = "photo" | "location" | "price" | "tags";
+type FieldErrors = Partial<Record<FieldKey, string>>;
+
+// onPosted receives the new post so the app can open it
+export default function Post({ userId, onPosted }) {
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
-  const [location, setLocation] = useState(null);
+  const [location, setLocation] = useState<string | null>(null);
   const [tags, setTags] = useState<TagProps[]>([]);
-
-  // ADDED: State for the image URL since your backend requires it
-  const [image, setImage] = useState("");
-  const [loading, setLoading] = useState(false);
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
+  const [imageUploading, setImageUploading] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [loading, setLoading] = useState(false);
 
   const descriptionRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const priceRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const { scrollRef, onScroll, keyboardPadding, scrollToInput } = useKeyboardScroll();
 
-  const handleUploadComplete = (url: string) => {
-    console.log("url", url);
-    // console.log('Image uploaded successfully:', url);
-    setUploadedImageUrl(url);
+  const clearError = (key: FieldKey) =>
+    setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
+
+  // Optional, but if given it has to be a real amount. Returns NaN when invalid.
+  const parsePrice = () => {
+    const priceText = price.trim().replace(/^\$/, "");
+    if (!priceText) return null;
+    const value = Number(priceText);
+    return Number.isFinite(value) && value >= 0 ? value : NaN;
   };
 
+  // Every problem at once, so the user can fix them all in one go
+  function validate(): FieldErrors {
+    const found: FieldErrors = {};
+    if (!uploadedImageUrl) found.photo = "Add a photo of your find";
+    if (!location) found.location = "Choose where you found it";
+    if (Number.isNaN(parsePrice())) found.price = "Price should be a number, like 24.95";
+    if (tags.length === 0) found.tags = "Add at least one tag";
+    return found;
+  }
+
   async function submitPost() {
-    // Safety check before calling the API
     if (!userId) {
-      Alert.alert("Error", "Missing User ID. Are you logged in?");
+      Alert.alert("Not signed in", "Please sign in to post.");
       return;
     }
 
-    if (!location) {
-      Alert.alert("Error", "Location is required");
-      return;
-    }
-
-    if (tags.length === 0) {
-      Alert.alert("Error", "At least one tag is required");
-      return;
-    }
-
-    // Optional, but if given it has to be a real amount
-    const priceText = price.trim().replace(/^\$/, "");
-    const priceValue = priceText ? Number(priceText) : null;
-    if (priceValue != null && (!Number.isFinite(priceValue) || priceValue < 0)) {
-      Alert.alert("Error", "Price should be a number, like 24.95");
+    const found = validate();
+    setErrors(found);
+    if (Object.values(found).some(Boolean)) {
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
       return;
     }
 
     setLoading(true);
     try {
-      const response = await postApi.createPost(
+      const created = await postApi.createPost(
         uploadedImageUrl,
         description,
         location,
         tags,
-        priceValue
+        parsePrice()
       );
-
-      Alert.alert("Success", "Post Created!");
-
-      // Navigate to profile
-      setActivePage?.('profile');
-
-      // Clear the form after success
-      setTitle("");
-      setDescription("");
-      setPrice("");
-      setImage("");
-      setTags([]);
-      setLocation(null);
+      // The backend returns the inserted row(s); open the new post
+      const newPost = Array.isArray(created) ? created[0] : created;
+      onPosted?.(newPost);
     } catch (error) {
       // Axios errors hide the message in error.response.data
       const errorMsg = error.response?.data?.error || error.message;
-      Alert.alert("Server Error", errorMsg);
-    } finally {
+      Alert.alert("Couldn't post", errorMsg);
       setLoading(false);
     }
   }
+
+  const submitDisabled = loading || imageUploading;
 
   return (
     <Pressable style={{ flex: 1 }} onPress={Keyboard.dismiss}>
@@ -110,8 +105,17 @@ export default function Post({ userId, setActivePage }) {
 
         <ImageUploader
           bucketName="Posts"
-          onUploadComplete={handleUploadComplete}
+          onUploadComplete={(url) => {
+            setUploadedImageUrl(url);
+            clearError("photo");
+          }}
+          onUploadingChange={(uploading) => {
+            setImageUploading(uploading);
+            // A new photo replaces the old one, so the old link no longer counts
+            if (uploading) setUploadedImageUrl(null);
+          }}
         />
+        {errors.photo ? <Text style={styles.errorText}>{errors.photo}</Text> : null}
 
         <Text style={styles.label}>Description</Text>
         <TextInput
@@ -127,40 +131,53 @@ export default function Post({ userId, setActivePage }) {
           editable={!loading}
         />
 
-        <LocationPicker chooseLocation={setLocation} />
+        <LocationPicker
+          chooseLocation={(value) => {
+            setLocation(value);
+            clearError("location");
+          }}
+        />
+        {errors.location ? <Text style={styles.errorText}>{errors.location}</Text> : null}
 
         <Text style={styles.label}>Price (optional)</Text>
         <TextInput
           ref={priceRef}
           onFocus={() => scrollToInput(priceRef)}
-          style={styles.input}
+          style={[styles.input, errors.price && styles.inputError]}
           placeholder="$ e.g. 24.95"
           placeholderTextColor="#555"
           value={price}
-          onChangeText={setPrice}
+          onChangeText={(value) => {
+            setPrice(value);
+            clearError("price");
+          }}
           keyboardType="decimal-pad"
           editable={!loading}
         />
+        {errors.price ? <Text style={styles.errorText}>{errors.price}</Text> : null}
 
-        {/* Fixed the filter bug here */}
         <TagPicker
           addTag={(newItem) => {
-            setTags([...tags, newItem]);
+            setTags((prev) => [...prev, newItem]);
+            clearError("tags");
           }}
           removeTag={(itemToRemove) =>
-            setTags(tags.filter((t) => t !== itemToRemove))
+            setTags((prev) => prev.filter((t) => t !== itemToRemove))
           }
         />
+        {errors.tags ? <Text style={styles.errorText}>{errors.tags}</Text> : null}
 
         <Pressable
-          style={[styles.button, loading && styles.buttonDisabled]}
+          style={[styles.button, submitDisabled && styles.buttonDisabled]}
           onPress={submitPost}
-          disabled={loading}
+          disabled={submitDisabled}
         >
           {loading ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <Text style={styles.buttonText}>Submit Post</Text>
+            <Text style={styles.buttonText}>
+              {imageUploading ? "Waiting for photo…" : "Submit Post"}
+            </Text>
           )}
         </Pressable>
       </View>
@@ -218,5 +235,15 @@ const styles = StyleSheet.create({
   buttonText: {
     color: "#fff",
     fontSize: 16,
+  },
+  inputError: {
+    borderWidth: 1,
+    borderColor: "#D86D55",
+  },
+  errorText: {
+    color: "#B5452F",
+    fontSize: 14,
+    marginTop: 6,
+    textAlign: "center",
   },
 });

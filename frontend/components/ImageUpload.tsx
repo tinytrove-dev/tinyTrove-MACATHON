@@ -17,14 +17,21 @@ type Props = {
   // "Posts" | "ProfilePictures"; files are stored under the signed-in user's folder
   bucketName: string;
   onUploadComplete?: (url: string) => void;
+  // Called with true when an upload starts and false when it finishes or fails
+  onUploadingChange?: (uploading: boolean) => void;
 };
 
 const ImageUploader: React.FC<Props> = ({
   bucketName,
   onUploadComplete,
+  onUploadingChange,
 }) => {
   const [image, setImage] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [uploading, setUploadingState] = useState(false);
+  const setUploading = (value: boolean) => {
+    setUploadingState(value);
+    onUploadingChange?.(value);
+  };
   const [sourceOpen, setSourceOpen] = useState(false); // the "Add a photo" popup
 
   const requestPermission = async (source: "library" | "camera") => {
@@ -75,6 +82,7 @@ const ImageUploader: React.FC<Props> = ({
       onUploadComplete?.(publicUrl);
     } catch (err) {
       console.error("Upload error:", err);
+      setImage(null); // don't show a photo that isn't actually attached
       Alert.alert(
         "Upload failed",
         (err as any).response?.data?.error || "Check your internet connection and that you're signed in."
@@ -121,8 +129,14 @@ const ImageUploader: React.FC<Props> = ({
           <Text style={styles.buttonText}>Upload Image</Text>
         </Pressable>
       ) : (
-        <Pressable onPress={pickAndUploadImage}>
-          <Image source={{ uri: image }} style={styles.preview} />
+        <Pressable onPress={pickAndUploadImage} disabled={uploading}>
+          <Image source={{ uri: image }} style={[styles.preview, uploading && styles.previewUploading]} />
+          {uploading && (
+            <View style={styles.uploadingOverlay}>
+              <ActivityIndicator color="#fff" />
+              <Text style={styles.uploadingText}>Uploading…</Text>
+            </View>
+          )}
         </Pressable>
       )}
 
@@ -179,6 +193,23 @@ const styles = StyleSheet.create({
     width: 200,
     height: 200,
     borderRadius: 12,
+  },
+  previewUploading: {
+    opacity: 0.5,
+  },
+  uploadingOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 6,
+  },
+  uploadingText: {
+    color: "#fff",
+    fontWeight: "bold",
   },
   backdrop: {
     flex: 1,
