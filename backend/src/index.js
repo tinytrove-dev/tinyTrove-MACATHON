@@ -11,6 +11,9 @@ const app = express();
 app.use(express.json({ limit: "15mb" }));
 app.use(cors());
 
+// For the host's health check (and a quick "is the server up?" from a browser)
+app.get("/api/health", (req, res) => res.json({ ok: true }));
+
 app.use("/api/user-auth", userAuthRoutes);
 app.use("/api/post", postRoutes);
 app.use("/api/content", contentRoutes);

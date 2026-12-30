@@ -1,0 +1,17 @@
+# Render blueprint for the backend API (render.com → New → Blueprint → pick this repo).
+# Secret values are entered in the Render dashboard, not stored here.
+services:
+  - type: web
+    name: tinytrove-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: EXPO_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false

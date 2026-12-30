@@ -1,9 +1,11 @@
 {
   "expo": {
-    "name": "MACATHON 2026",
-    "slug": "macathon-2026",
+    "name": "tinyTrove",
+    "slug": "tinytrove",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
     "platforms": [
       "ios",
       "android",
@@ -13,20 +15,43 @@
       "**/*"
     ],
     "ios": {
-      "bundleIdentifier": "com.macathon.tinytrove"
+      "bundleIdentifier": "com.macathon.tinytrove",
+      "supportsTablet": false,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
-      "package": "com.macathon.tinytrove"
+      "package": "com.macathon.tinytrove",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#FFE6C9"
+      }
     },
     "plugins": [
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Allow MACATHON 2026 to access your location"
+          "locationWhenInUsePermission": "tinyTrove uses your location to show finds and stores near you, and to confirm you're at a store when you check a post."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "tinyTrove needs access to your photos so you can add pictures of your finds and set a profile picture.",
+          "cameraPermission": "tinyTrove needs your camera so you can take photos of your finds."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 260,
+          "resizeMode": "contain",
+          "backgroundColor": "#FFE6C9"
         }
       ],
       "expo-secure-store",
-      "expo-splash-screen",
       "expo-status-bar"
     ]
   }
