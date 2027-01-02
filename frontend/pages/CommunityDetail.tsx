@@ -7,13 +7,13 @@ import {
   ScrollView,
   Pressable,
   FlatList,
-  Modal,
   Alert,
 } from "react-native";
 import Button from "../components/button";
 import { contentApi } from "../lib/contentApi";
 import { authApi } from "../lib/authApi";
-import CreateTag from "./TagCreation";
+import { postApi } from "../lib/postApi";
+import { TagSearchModal, TagProps } from "../components/TagPicker";
 
 export default function CommunityDetail({ 
   community, 
@@ -23,13 +23,18 @@ export default function CommunityDetail({
   userId,
   onRequireSignIn
 }) {
-  const [treasures, setTreasures] = useState([]);
-  const [posts, setPosts] = useState([]);
-  
+  const [treasures, setTreasures] = useState<any[]>([]);
+  const [posts, setPosts] = useState<any[]>([]);
+
   // Logic states
   const [localMemberStatus, setLocalMemberStatus] = useState("loading");
   const [actionLoading, setActionLoading] = useState(false);
-  const [isCreatingTag, setIsCreatingTag] = useState(false);
+
+  // Managing tags (community creator only)
+  const [canManage, setCanManage] = useState(false);
+  const [managing, setManaging] = useState(false);
+  const [draftTags, setDraftTags] = useState<TagProps[]>([]);
+  const [suggestions, setSuggestions] = useState<(TagProps & { post_count: number })[]>([]);
 
   // --- 1. MEMBERSHIP LOGIC ---
   useEffect(() => {
@@ -81,25 +86,81 @@ export default function CommunityDetail({
   }, [community, userId]);
 
   // --- 2. DATA FETCHING ---
+  // Also refetches on sign-in/out, since that decides whether "Manage tags" shows
   useEffect(() => {
     if (community?.id) {
       fetchCommunityContent();
     }
-  }, [community]);
+  }, [community, userId]);
 
   async function fetchCommunityContent() {
     const communityId = String(community.id).replace(/^community-/, "");
 
     try {
-      const { treasures, posts } = await contentApi.getCommunityContent(communityId);
+      const { treasures, posts, can_manage } = await contentApi.getCommunityContent(communityId);
       setTreasures(treasures);
       setPosts(posts);
+      setCanManage(!!can_manage);
     } catch (error) {
       console.error("Error fetching community treasures/posts:", error);
       setTreasures([]);
       setPosts([]);
     }
   }
+
+  const cleanCommunityId = () => String(community.id).replace(/^community-/, "");
+
+  async function openManageTags() {
+    setDraftTags(treasures.map((t) => ({ id: String(t.id), name: t.name, photo: t.photo })));
+    setSuggestions([]);
+    setManaging(true);
+    try {
+      setSuggestions(await postApi.getSuggestedCommunityTags(cleanCommunityId()));
+    } catch (error) {
+      console.warn("Couldn't load suggested tags", error);
+    }
+  }
+
+  // Saves whatever changed when the tag screen closes
+  async function closeManageTags() {
+    setManaging(false);
+    const before = new Set(treasures.map((t) => String(t.id)));
+    const after = new Set(draftTags.map((t) => String(t.id)));
+    const add = [...after].filter((id) => !before.has(id));
+    const remove = [...before].filter((id) => !after.has(id));
+    if (add.length === 0 && remove.length === 0) return;
+
+    try {
+      await postApi.updateCommunityTags(cleanCommunityId(), { add, remove });
+      fetchCommunityContent();
+    } catch (error: any) {
+      Alert.alert("Couldn't save tags", error.response?.data?.error || error.message);
+    }
+  }
+
+  const draftIds = new Set(draftTags.map((t) => String(t.id)));
+  const visibleSuggestions = suggestions.filter((s) => !draftIds.has(String(s.id)));
+
+  const suggestionsHeader =
+    visibleSuggestions.length > 0 ? (
+      <View style={styles.suggestBox}>
+        <Text style={styles.suggestTitle}>Suggested for {community?.name?.trim()}</Text>
+        <Text style={styles.suggestHint}>Often used on posts already in this community</Text>
+        <View style={styles.suggestRow}>
+          {visibleSuggestions.map((tag) => (
+            <Pressable
+              key={tag.id}
+              style={styles.suggestChip}
+              onPress={() => setDraftTags((prev) => [...prev, tag])}
+            >
+              <Text style={styles.suggestChipText}>
+                + {tag.name} <Text style={styles.suggestCount}>· {tag.post_count}</Text>
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    ) : null;
 
   if (!community) return null;
 
@@ -190,16 +251,16 @@ export default function CommunityDetail({
         <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitle}>Community Treasure Posts</Text>
           
-          {/* Create Tag Button (Only shows if they are a member) */}
-          {memberJoined && (
-            <Pressable style={styles.createTagButton} onPress={() => setIsCreatingTag(true)}>
-              <Text style={styles.createTagText}>+ New Tag</Text>
+          {/* The creator picks which shared tags belong to the community */}
+          {canManage && (
+            <Pressable style={styles.createTagButton} onPress={openManageTags}>
+              <Text style={styles.createTagText}>Manage tags</Text>
             </Pressable>
           )}
         </View>
       </View>
     </>
-  ), [banner_url, photo_url, title, members, treasureItems, memberJoined, actionLoading, handleJoin, handleLeave]);
+  ), [banner_url, photo_url, title, members, treasureItems, memberJoined, actionLoading, handleJoin, handleLeave, canManage, treasures]);
 
   // --- 4. MAIN RETURN ---
   return (
@@ -216,22 +277,23 @@ export default function CommunityDetail({
         )}
         ListHeaderComponent={renderHeader}
         ListEmptyComponent={
-          <Text style={styles.emptyText}>No posts yet!</Text>
+          <Text style={styles.emptyText}>
+            {canManage && treasures.length === 0
+              ? "Add tags with Manage tags, and posts using them will show up here."
+              : "No posts yet!"}
+          </Text>
         }
         contentContainerStyle={styles.gridContainer}
       />
 
-      {/* Tag Creation Modal */}
-      <Modal visible={isCreatingTag} animationType="slide">
-        <CreateTag 
-          userId={userId} 
-          communityId={community.id} 
-          onGoBack={() => {
-            setIsCreatingTag(false); 
-            fetchCommunityContent(); // Refresh UI instantly when done
-          }} 
-        />
-      </Modal>
+      <TagSearchModal
+        visible={managing}
+        onClose={closeManageTags}
+        selected={draftTags}
+        onChange={setDraftTags}
+        doneLabel="Save"
+        header={suggestionsHeader}
+      />
     </View>
   );
 }
@@ -349,6 +411,26 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     fontSize: 12,
   },
+  suggestBox: {
+    marginTop: 14,
+    marginBottom: 4,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: '#FFE6C9',
+  },
+  suggestTitle: { fontSize: 15, fontWeight: 'bold', color: '#2A211D' },
+  suggestHint: { fontSize: 13, color: '#8C5A3C', marginTop: 2, marginBottom: 10 },
+  suggestRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  suggestChip: {
+    backgroundColor: '#FFF8F0',
+    borderWidth: 1,
+    borderColor: '#71A5D3',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  suggestChipText: { color: '#4F7FB3', fontWeight: '600', fontSize: 14 },
+  suggestCount: { color: '#8C5A3C', fontWeight: '400' },
   gridItem: {
     flex: 1 / 3,
     aspectRatio: 1,

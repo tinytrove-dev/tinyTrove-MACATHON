@@ -44,13 +44,21 @@ export const postApi = {
       throw err;
     }
   },
-  createTag: async (name, description, photoUrl, communityId) => {
-    const response = await axiosInstance.post("/post/create-tag", {
-      name,
-      description,
-      photo_url: photoUrl,
-      communityId,
-    });
+  // Finds or creates tags by name. Returns [{ id, name, photo, created? }] in the same order.
+  findOrCreateTags: async (names) => {
+    const response = await axiosInstance.post("/post/tags", { names });
+    return response.data;
+  },
+  // Community creator only. Returns the community's tags after the change.
+  /** @param {string} communityId @param {{ add?: string[], remove?: string[] }} changes */
+  updateCommunityTags: async (communityId, changes) => {
+    const { add = [], remove = [] } = changes;
+    const response = await axiosInstance.put(`/post/communities/${communityId}/tags`, { add, remove });
+    return response.data;
+  },
+  // Community creator only. Tags often used on the community's posts: [{ id, name, photo, post_count }]
+  getSuggestedCommunityTags: async (communityId) => {
+    const response = await axiosInstance.get(`/post/communities/${communityId}/suggested-tags`);
     return response.data;
   },
   // status: "validated" | "sold_out" | "not_real", or null to clear your check.

@@ -1,3 +1,5 @@
+import { TAG_SELECT, withCommunity } from "./contentController.js";
+
 export const createPost = async (req, res) => {
   try {
     // 1. Extract the incoming data
@@ -145,38 +147,209 @@ export const createCommunity = async (req, res) => {
   }
 };
 
-export const createTag = async (req, res) => {
+const MAX_TAG_LENGTH = 40;
+const MAX_TAGS_PER_REQUEST = 20;
+
+// Trims, collapses spaces and drops blanks and case-insensitive repeats
+const cleanTagNames = (names) => {
+  const seen = new Set();
+  const cleaned = [];
+  for (const raw of Array.isArray(names) ? names : []) {
+    const name = String(raw ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_TAG_LENGTH);
+    const key = name.toLowerCase();
+    if (name && !seen.has(key)) {
+      seen.add(key);
+      cleaned.push(name);
+    }
+  }
+  return cleaned;
+};
+
+// Finds or creates tags by name, so a post can use tags that don't exist yet.
+// Body: { names: string[] }. Returns the tags in the order given, each with
+// `created: true` when it was new.
+export const findOrCreateTags = async (req, res) => {
   try {
-    const { name, description, photo_url, communityId } = req.body;
+    const names = cleanTagNames(req.body.names);
 
-    if (!name || !communityId) {
-      return res.status(400).json({ error: "Name and Community ID are required" });
+    if (names.length === 0) {
+      return res.status(400).json({ error: "Enter at least one tag name" });
+    }
+    if (names.length > MAX_TAGS_PER_REQUEST) {
+      return res.status(400).json({ error: `You can add up to ${MAX_TAGS_PER_REQUEST} tags at once` });
     }
 
-    // 1. Create the Tag in the master list
-    const { data: tagData, error: tagError } = await req.supabase
+    // The tag list is small, so match names here rather than building a
+    // case-insensitive filter out of user input
+    const { data: existing, error: fetchError } = await req.supabase
       .from("treasure_tag")
-      .insert([{ name, descriptor: description || null, photo: photo_url || null }])
-      .select();
+      .select(TAG_SELECT);
 
-    if (tagError) return res.status(400).json({ error: tagError.message });
+    if (fetchError) return res.status(400).json({ error: fetchError.message });
 
-    const newTagId = tagData[0].id;
+    const byName = new Map(
+      (existing || []).map((tag) => [tag.name.trim().toLowerCase(), withCommunity(tag)])
+    );
+    const missing = names.filter((name) => !byName.has(name.toLowerCase()));
 
-    // 2. CRITICAL: Link this tag to the specific community
-    const { error: linkError } = await req.supabase
-      .from("community_treasures")
-      .insert([{
-        community_id: String(communityId).replace(/^community-/, ""), // Ensure clean ID
-        treasure_id: newTagId
-      }]);
+    if (missing.length > 0) {
+      const { data: inserted, error: insertError } = await req.supabase
+        .from("treasure_tag")
+        .insert(missing.map((name) => ({ name })))
+        .select("id,name,photo");
 
-    if (linkError) {
-      console.error("Failed to link tag to community:", linkError);
+      if (insertError) return res.status(400).json({ error: insertError.message });
+
+      for (const tag of inserted) {
+        byName.set(tag.name.toLowerCase(), { ...tag, community: null, created: true });
+      }
     }
 
-    res.status(201).json(tagData[0]);
+    res.status(missing.length > 0 ? 201 : 200).json(names.map((name) => byName.get(name.toLowerCase())));
   } catch (err) {
+    console.error("Tag creation failed:", err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+// --- COMMUNITY TAGS ---
+// Tags live in one shared pool. A community's creator picks which of them
+// belong to the community; its page then shows every post with those tags.
+
+const communityIdFrom = (req) => String(req.params.communityId).replace(/^community-/, "");
+
+// Sends a 403/404 and returns null unless the signed-in user created the community.
+// The database enforces the same rule (see backend/sql/community_tags_policies.sql).
+const requireCommunityCreator = async (req, res) => {
+  const communityId = communityIdFrom(req);
+  const { data: community, error } = await req.supabase
+    .from("communities")
+    .select("id, creator_id")
+    .eq("id", communityId)
+    .maybeSingle();
+
+  if (error) {
+    res.status(400).json({ error: error.message });
+    return null;
+  }
+  if (!community) {
+    res.status(404).json({ error: "Community not found" });
+    return null;
+  }
+  if (community.creator_id !== req.user.id) {
+    res.status(403).json({ error: "Only the community's creator can change its tags" });
+    return null;
+  }
+  return community;
+};
+
+// Body: { add: tagId[], remove: tagId[] }. Returns the community's tags afterwards.
+export const updateCommunityTags = async (req, res) => {
+  try {
+    const community = await requireCommunityCreator(req, res);
+    if (!community) return;
+
+    const ids = (list) => [...new Set((Array.isArray(list) ? list : []).map(String).filter(Boolean))];
+    const add = ids(req.body.add);
+    const remove = ids(req.body.remove).filter((id) => !add.includes(id));
+
+    if (add.length + remove.length > 100) {
+      return res.status(400).json({ error: "Too many changes at once" });
+    }
+
+    const { data: current, error: currentError } = await req.supabase
+      .from("community_treasures")
+      .select("treasure_id")
+      .eq("community_id", community.id);
+
+    if (currentError) return res.status(400).json({ error: currentError.message });
+
+    const linked = new Set((current || []).map((row) => String(row.treasure_id)));
+    const toInsert = add.filter((id) => !linked.has(id));
+
+    if (toInsert.length > 0) {
+      const { error } = await req.supabase
+        .from("community_treasures")
+        .insert(toInsert.map((treasure_id) => ({ community_id: community.id, treasure_id })));
+      if (error) return res.status(400).json({ error: error.message });
+    }
+
+    if (remove.length > 0) {
+      const { error } = await req.supabase
+        .from("community_treasures")
+        .delete()
+        .eq("community_id", community.id)
+        .in("treasure_id", remove);
+      if (error) return res.status(400).json({ error: error.message });
+    }
+
+    const { data: links, error: linksError } = await req.supabase
+      .from("community_treasures")
+      .select("treasure_tag ( id, name, descriptor, photo )")
+      .eq("community_id", community.id);
+
+    if (linksError) return res.status(400).json({ error: linksError.message });
+
+    res.json((links || []).map((row) => row.treasure_tag).filter(Boolean));
+  } catch (err) {
+    console.error("Updating community tags failed:", err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+// Tags that keep appearing on this community's posts but aren't in the
+// community yet, most-used first: [{ id, name, photo, post_count }]
+export const getSuggestedCommunityTags = async (req, res) => {
+  try {
+    const community = await requireCommunityCreator(req, res);
+    if (!community) return;
+
+    const { data: links, error: linksError } = await req.supabase
+      .from("community_treasures")
+      .select("treasure_id")
+      .eq("community_id", community.id);
+
+    if (linksError) return res.status(400).json({ error: linksError.message });
+
+    const communityTagIds = (links || []).map((row) => String(row.treasure_id));
+    if (communityTagIds.length === 0) return res.json([]);
+
+    // Posts already in the community...
+    const { data: communityPosts, error: postsError } = await req.supabase
+      .from("post_tags")
+      .select("post_id")
+      .in("tag_id", communityTagIds);
+
+    if (postsError) return res.status(400).json({ error: postsError.message });
+
+    const postIds = [...new Set((communityPosts || []).map((row) => row.post_id))];
+    if (postIds.length === 0) return res.json([]);
+
+    // ...and the other tags those posts carry
+    const { data: otherTags, error: otherError } = await req.supabase
+      .from("post_tags")
+      .select("tag_id, treasure_tag ( id, name, photo )")
+      .in("post_id", postIds);
+
+    if (otherError) return res.status(400).json({ error: otherError.message });
+
+    const inCommunity = new Set(communityTagIds);
+    const counts = new Map();
+    for (const row of otherTags || []) {
+      const tag = row.treasure_tag;
+      if (!tag || inCommunity.has(String(tag.id))) continue;
+      const entry = counts.get(tag.id) ?? { ...tag, post_count: 0 };
+      entry.post_count += 1;
+      counts.set(tag.id, entry);
+    }
+
+    res.json(
+      [...counts.values()]
+        .sort((a, b) => b.post_count - a.post_count || a.name.localeCompare(b.name))
+        .slice(0, 10)
+    );
+  } catch (err) {
+    console.error("Suggesting community tags failed:", err);
     res.status(500).json({ error: err.message });
   }
 };

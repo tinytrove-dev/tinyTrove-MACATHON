@@ -6,8 +6,8 @@ import { contentApi } from "../lib/contentApi";
 
 
 export default function TreasureDetail({ treasure, onBack, onPostSelect, onFindLocations }) {
-  const [posts, setPosts] = useState([]);
-  const [community, setCommunity] = useState(null);
+  const [posts, setPosts] = useState<any[]>([]);
+  const [community, setCommunity] = useState<any>(null);
 
   useEffect(() => {
     if (treasure?.id) {
@@ -47,10 +47,10 @@ export default function TreasureDetail({ treasure, onBack, onPostSelect, onFindL
     treasure.characterImageSource ??
     (treasure.photo ? { uri: treasure.photo } : require("./Image1.png"));
 
-  const group = community?.name ?? "Unknown Community";
+  // Tags created while posting don't belong to a community or have a description
+  const group = community?.name ?? null;
   const title = treasure.name ?? "Title";
-  const descriptor = treasure.descriptor ?? "Description";
-  console.log(treasure)
+  const descriptor = treasure.descriptor ?? null;
 
   const images = posts.map(p => ({
     id: p.id,
@@ -102,17 +102,19 @@ export default function TreasureDetail({ treasure, onBack, onPostSelect, onFindL
 
   const headerComponent = (
     <>
-      <View style={styles.topBar}>
-        <Image source={groupImageSource} style={styles.groupImage} />
-        <Text style={styles.title}>{group}</Text>
-      </View>
+      {group && (
+        <View style={styles.topBar}>
+          <Image source={groupImageSource} style={styles.groupImage} />
+          <Text style={styles.title}>{group}</Text>
+        </View>
+      )}
 
       <View style={styles.profile}>
         <Image source={characterImageSource} style={styles.image} />
 
         <View style={styles.textBox}>
           <Text style={styles.name}>{title}</Text>
-          <Text style={styles.descriptor}>{descriptor}</Text>
+          {descriptor ? <Text style={styles.descriptor}>{descriptor}</Text> : null}
         </View>
       </View>
 

@@ -113,6 +113,7 @@ export const getPost = async (req, res) => {
     }
 
     const { post_checks, post_comments, ...post } = data;
+
     res.json({
       ...(await withPostCoords(post)),
       ...summarizeChecks(post_checks, req.user?.id),
@@ -125,17 +126,30 @@ export const getPost = async (req, res) => {
 };
 
 // --- TREASURES ---
+// Each tag with the community it belongs to ({ id, name } or null), so the
+// tag picker can show where a tag comes from
+export const TAG_SELECT = "id,name,photo,community_treasures(communities(id,name))";
+
+// `communities` lists every community the tag is in; `community` is the first, or null
+export const withCommunity = ({ community_treasures, ...tag }) => {
+  const communities = (community_treasures || [])
+    .map((link) => link.communities)
+    .filter(Boolean)
+    .map((c) => ({ id: c.id, name: c.name.trim() }));
+  return { ...tag, communities, community: communities[0] ?? null };
+};
+
 export const getTreasures = async (req, res) => {
   try {
     const { data, error } = await req.supabase
       .from("treasure_tag")
-      .select("id,name,photo");
+      .select(TAG_SELECT);
 
     if (error) {
       return res.status(400).json({ error: error.message });
     }
 
-    res.json(data || []);
+    res.json((data || []).map(withCommunity));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -195,6 +209,8 @@ export const getTreasureCommunity = async (req, res) => {
         )
       `)
       .eq("treasure_id", treasureId)
+      // A tag can be in several communities; show the first
+      .limit(1)
       .maybeSingle();
 
     if (error) {
@@ -213,18 +229,22 @@ export const getCommunityContent = async (req, res) => {
   try {
     const communityId = cleanId(req.params.communityId, "community");
 
-    const { data: communityTreasures, error: communityTreasuresError } = await req.supabase
-      .from("community_treasures")
-      .select("treasure_id")
-      .eq("community_id", communityId);
+    const [{ data: communityTreasures, error: communityTreasuresError }, { data: community }] =
+      await Promise.all([
+        req.supabase.from("community_treasures").select("treasure_id").eq("community_id", communityId),
+        req.supabase.from("communities").select("creator_id").eq("id", communityId).maybeSingle(),
+      ]);
 
     if (communityTreasuresError) {
       return res.status(400).json({ error: communityTreasuresError.message });
     }
 
+    // Lets the app show "Manage tags" to the community's creator
+    const can_manage = !!req.user && community?.creator_id === req.user.id;
+
     const treasureIds = (communityTreasures || []).map((row) => row.treasure_id);
     if (treasureIds.length === 0) {
-      return res.json({ treasures: [], posts: [] });
+      return res.json({ treasures: [], posts: [], can_manage });
     }
 
     const [treasureResult, postTagsResult] = await Promise.all([
@@ -251,7 +271,7 @@ export const getCommunityContent = async (req, res) => {
       posts = postsData || [];
     }
 
-    res.json({ treasures: treasureResult.data || [], posts });
+    res.json({ treasures: treasureResult.data || [], posts, can_manage });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

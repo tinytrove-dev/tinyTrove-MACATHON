@@ -38,7 +38,7 @@ export const contentApi = {
     return response.data;
   },
 
-  // Returns { treasures, posts }
+  // Returns { treasures, posts, can_manage } (can_manage: the viewer created this community)
   getCommunityContent: async (communityId) => {
     const response = await axiosInstance.get(`/content/communities/${communityId}/content`);
     return response.data;

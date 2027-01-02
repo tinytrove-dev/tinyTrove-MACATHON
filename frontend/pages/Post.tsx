@@ -157,13 +157,11 @@ export default function Post({ userId, onPosted }) {
         {errors.price ? <Text style={styles.errorText}>{errors.price}</Text> : null}
 
         <TagPicker
-          addTag={(newItem) => {
-            setTags((prev) => [...prev, newItem]);
-            clearError("tags");
+          selected={tags}
+          onChange={(next) => {
+            setTags(next);
+            if (next.length > 0) clearError("tags");
           }}
-          removeTag={(itemToRemove) =>
-            setTags((prev) => prev.filter((t) => t !== itemToRemove))
-          }
         />
         {errors.tags ? <Text style={styles.errorText}>{errors.tags}</Text> : null}
 
