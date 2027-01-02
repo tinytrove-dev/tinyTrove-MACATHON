@@ -227,10 +227,9 @@ export const joinCommunity = async (req, res) => {
       return res.status(400).json({ error: joinError.message });
     }
 
-    // 2. Increment the member count in the communities table
-    // We use .rpc() here because it's atomic (prevents "race conditions")
-    const { error: updateError } = await req.supabase.rpc('increment_community_members', {
-      comm_id: communityId
+    // 2. Recount the community's members (a recount can't drift like +1 / -1)
+    const { error: updateError } = await req.supabase.rpc("refresh_community_member_count", {
+      cid: String(communityId),
     });
 
     if (updateError) {
@@ -261,6 +260,11 @@ export const leaveCommunity = async (req, res) => {
     if (error) {
       return res.status(400).json({ error: error.message });
     }
+
+    const { error: countError } = await req.supabase.rpc("refresh_community_member_count", {
+      cid: String(communityId),
+    });
+    if (countError) console.error("Member left, but count failed to update:", countError);
 
     res.json({ message: "Successfully left the community" });
   } catch (err) {
