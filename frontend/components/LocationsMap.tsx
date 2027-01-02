@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { GestureResponderEvent, Platform, StyleSheet, View } from "react-native";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import MapView, {
@@ -59,6 +59,12 @@ interface LocationsMapProps {
   bottomInset?: number;
   // When set, these pins stand out and the rest fade. null shows all pins normally.
   highlightedIds?: Set<string> | null;
+  // Height covered by something floating at the top (like a search bar)
+  topInset?: number;
+  // Fly to this place. Changing it moves the map; the pins stay the same.
+  focus?: MapLocation | null;
+  // Start on the user's position, even when there are pins elsewhere
+  startAtUser?: boolean;
 }
 
 export default function LocationsMap({
@@ -67,6 +73,9 @@ export default function LocationsMap({
   onMapPress,
   bottomInset = 0,
   highlightedIds = null,
+  topInset = 0,
+  focus = null,
+  startAtUser = false,
 }: LocationsMapProps) {
   const mapRef = useRef<MapView>(null);
   const centeredOnUser = useRef(false);
@@ -81,19 +90,43 @@ export default function LocationsMap({
     ? { ...coordinates[0], latitudeDelta: 0.02, longitudeDelta: 0.02 }
     : DEFAULT_REGION;
 
-  const fitPins = () => {
+  const fitPins = (animated = false) => {
     if (coordinates.length > 1) {
       mapRef.current?.fitToCoordinates(coordinates, {
         edgePadding: { top: 80, right: 40, bottom: 80, left: 40 },
-        animated: false,
+        animated,
       });
+    } else if (coordinates.length === 1) {
+      mapRef.current?.animateToRegion(
+        { ...coordinates[0], latitudeDelta: 0.02, longitudeDelta: 0.02 },
+        animated ? 500 : 0
+      );
     }
   };
 
-  // With no pins, move to the user once, rather than following them around
+  // A new set of pins (like searching a different treasure) moves the map to show them
+  const pinKey = pinned.map((loc) => loc.id).join(",");
+  const firstPins = useRef(true);
+  useEffect(() => {
+    if (firstPins.current) {
+      firstPins.current = false;
+      return;
+    }
+    fitPins(true);
+  }, [pinKey]);
+
+  useEffect(() => {
+    if (!focus || !hasCoords(focus)) return;
+    mapRef.current?.animateToRegion(
+      { latitude: focus.lat!, longitude: focus.lng!, latitudeDelta: 0.02, longitudeDelta: 0.02 },
+      500
+    );
+  }, [focus]);
+
+  // Move to the user once, rather than following them around
   const centerOnUser = (event: UserLocationChangeEvent) => {
     const coordinate = event.nativeEvent.coordinate;
-    if (coordinates.length || centeredOnUser.current || !coordinate) return;
+    if ((coordinates.length && !startAtUser) || centeredOnUser.current || !coordinate) return;
     centeredOnUser.current = true;
     mapRef.current?.animateToRegion({
       latitude: coordinate.latitude,
@@ -161,10 +194,10 @@ export default function LocationsMap({
         provider={MAP_PROVIDER}
         style={styles.map}
         initialRegion={initialRegion}
-        onMapReady={fitPins}
+        onMapReady={() => fitPins()}
         showsUserLocation
         onUserLocationChange={centerOnUser}
-        mapPadding={{ top: 0, right: 0, bottom: bottomInset, left: 0 }}
+        mapPadding={{ top: topInset, right: 0, bottom: bottomInset, left: 0 }}
       >
         {pinned.map((loc) => {
           const look = !highlightedIds ? "normal" : highlightedIds.has(loc.id) ? "match" : "faded";

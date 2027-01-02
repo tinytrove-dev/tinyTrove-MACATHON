@@ -26,7 +26,7 @@ import Feed from './pages/Feed';
 import Map from './pages/Map'
 import Post from './pages/Post';
 import CreateCommunity from './pages/CommunityUpload';
-import { Search } from './pages/Search';
+import Explore from './pages/Explore';
 import CommunityDetail from './pages/CommunityDetail';
 import TreasureDetail from './pages/TreasureDetail';
 import PostDetail from './pages/PostDetail';
@@ -37,7 +37,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 const tabs = [
   { key: "feed", label: "Feed" },
-  { key: "search", label: "Search" },
+  { key: "search", label: "Explore" },
   { key: "post", label: "Post" },
   { key: "profile", label: "Profile" },
 ];
@@ -220,21 +220,10 @@ export default function App() {
         return <Post userId={userId} onPosted={handlePosted} />;
       case "search":
         return (
-          <Search
-            onStoreSelect={(store) =>
-              navigate("map", [
-                {
-                  id: store.id,
-                  storeId: store.id,
-                  title: store.name,
-                  address: store.address,
-                  lat: store.lat,
-                  lng: store.lng,
-                },
-              ])
-            }
-            onCommunitySelect={(community) => navigate("communityDetail", community)}
+          <Explore
+            onPostSelect={(post) => navigate("postDetail", post)}
             onTreasureSelect={(treasure) => navigate("treasureDetail", treasure)}
+            onCommunitySelect={(community) => navigate("communityDetail", community)}
           />
         );
       case 'profile':
