@@ -1,4 +1,4 @@
-import { supabase, createAuthClient, supabaseForToken } from "../UserAuth.js";
+import { supabase, createAuthClient, supabaseForToken, supabaseAdmin } from "../UserAuth.js";
 
 export const signIn = async (req, res) => {
   try {
@@ -40,9 +40,11 @@ export const signUp = async (req, res) => {
     // Create profile (as the new user when Supabase returned a session,
     // i.e. email confirmation is off)
     if (authData.user) {
+      // With email confirmation on there's no session yet, and the security
+      // rules only let you create your own profile, so use the secret key
       const db = authData.session
         ? supabaseForToken(authData.session.access_token)
-        : supabase;
+        : supabaseAdmin || supabase;
 
       const { error: profileError } = await db.from("profiles").insert([
         {

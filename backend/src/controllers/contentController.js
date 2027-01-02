@@ -114,11 +114,24 @@ export const getPost = async (req, res) => {
 
     const { post_checks, post_comments, ...post } = data;
 
+    // Whether the viewer gets notified about this post
+    let following = false;
+    if (req.user) {
+      const { data: follow } = await req.supabase
+        .from("post_follows")
+        .select("post_id")
+        .eq("post_id", data.id)
+        .eq("user_id", req.user.id)
+        .maybeSingle();
+      following = !!follow;
+    }
+
     res.json({
       ...(await withPostCoords(post)),
       ...summarizeChecks(post_checks, req.user?.id),
       comment_count: post_comments?.[0]?.count ?? 0,
       is_mine: req.user?.id === data.user_id,
+      following,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });

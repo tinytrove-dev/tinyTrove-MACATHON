@@ -1,4 +1,5 @@
 import { axiosInstance, setSession, clearSession } from "./axios";
+import { unregisterPush } from "./notifications";
 
 export const authApi = {
   signIn: async (email, password) => {
@@ -23,6 +24,7 @@ export const authApi = {
   },
 
   signOut: async () => {
+    await unregisterPush();
     try {
       const response = await axiosInstance.post("/user-auth/sign-out");
       return response.data;

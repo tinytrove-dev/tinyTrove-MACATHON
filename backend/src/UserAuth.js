@@ -35,3 +35,10 @@ export const supabaseForToken = (accessToken) =>
     ...serverOptions,
     global: { headers: { Authorization: `Bearer ${accessToken}` } },
   });
+
+// Client with the secret key. It skips Row Level Security, so only use it for
+// work no single user is allowed to do themselves - like notifying other users.
+// null when SUPABASE_SECRET_KEY isn't set; notifications are then turned off.
+const secretKey = process.env.SUPABASE_SECRET_KEY;
+export const supabaseAdmin = secretKey ? createClient(supabaseUrl, secretKey, serverOptions) : null;
+if (!supabaseAdmin) console.warn("SUPABASE_SECRET_KEY not set: notifications are turned off");

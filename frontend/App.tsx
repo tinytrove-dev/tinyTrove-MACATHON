@@ -9,8 +9,15 @@ import {
   ActivityIndicator,
   BackHandler,
   PanResponder,
+  AppState,
 } from "react-native";
 import { setOnSessionExpired, restoreSession } from "./lib/axios";
+import {
+  notificationApi,
+  registerForPush,
+  onNotificationOpened,
+  onNotificationReceived,
+} from "./lib/notifications";
 
 // --- SCREENS ---
 import { LoginScreen } from './pages/Login';
@@ -24,6 +31,7 @@ import CommunityDetail from './pages/CommunityDetail';
 import TreasureDetail from './pages/TreasureDetail';
 import PostDetail from './pages/PostDetail';
 import PostPager from './pages/PostPager';
+import Notifications from './pages/Notifications';
 import Button from './components/button';
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -35,7 +43,7 @@ const tabs = [
 ];
 
 // Pages guests can't use; they see the sign-in screen instead
-const SIGNED_IN_PAGES = ["post", "profile", "createCommunity"];
+const SIGNED_IN_PAGES = ["post", "profile", "createCommunity", "notifications"];
 
 // A route is { page, item }: `item` is whatever that page displays
 // (a post, a store, map locations...). Keeping it on the route means
@@ -53,6 +61,7 @@ export default function App() {
   const [history, setHistory] = useState<{ page: string; item: any }[]>([]);
   // Bumped when Feed is tapped while already showing, to scroll it to the top
   const [feedScrollSignal, setFeedScrollSignal] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   const navigate = (page: string, item: any = null) => {
     setHistory((prev) => [...prev, route]);
@@ -132,6 +141,46 @@ export default function App() {
     setOnSessionExpired(handleLogout);
     return () => setOnSessionExpired(null);
   }, []);
+
+  // --- NOTIFICATIONS ---
+  const refreshUnread = () => {
+    if (!session) return;
+    notificationApi.unreadCount().then(setUnreadCount).catch(() => {});
+  };
+  const refreshUnreadRef = useRef(refreshUnread);
+  refreshUnreadRef.current = refreshUnread;
+
+  // Signed in: keep this phone's push token up to date (without asking for
+  // permission - that happens when they first turn on an alert or follow a post)
+  useEffect(() => {
+    if (!session) {
+      setUnreadCount(0);
+      return;
+    }
+    registerForPush();
+    refreshUnread();
+  }, [session]);
+
+  // Recount unread when the app comes back to the front or a notification arrives
+  useEffect(() => {
+    const appState = AppState.addEventListener("change", (state) => {
+      if (state === "active") refreshUnreadRef.current();
+    });
+    const stopReceiving = onNotificationReceived(() => refreshUnreadRef.current());
+    return () => {
+      appState.remove();
+      stopReceiving();
+    };
+  }, []);
+
+  // Tapping a notification (even one that launched the app) opens its post
+  const openFromNotificationRef = useRef((data: any) => {});
+  openFromNotificationRef.current = (data) => {
+    refreshUnread();
+    if (data?.postId) navigate("postDetail", { id: data.postId });
+    else navigate("notifications");
+  };
+  useEffect(() => onNotificationOpened((data) => openFromNotificationRef.current(data)), []);
 
   const handleLoginSuccess = (user) => {
     setSession(user);
@@ -217,9 +266,11 @@ export default function App() {
         return (
           <TreasureDetail
             treasure={route.item}
+            userId={userId}
             onBack={goBack}
             onPostSelect={(post) => navigate("postDetail", post)}
             onFindLocations={(locations) => navigate("map", locations)}
+            onRequireSignIn={requireSignIn}
           />
         );
       case "postDetail":
@@ -241,6 +292,14 @@ export default function App() {
             onBack={goBack}
             onOpenStore={(location) => navigate("map", [location])}
             onRequireSignIn={requireSignIn}
+          />
+        );
+      case "notifications":
+        return (
+          <Notifications
+            onPostSelect={(post) => navigate("postDetail", post)}
+            onTreasureSelect={(treasure) => navigate("treasureDetail", treasure)}
+            onRead={() => setUnreadCount(0)}
           />
         );
       default:
@@ -272,6 +331,22 @@ export default function App() {
               ←
             </Button>
           </View>
+        )}
+
+        {session && !showsLogin && page !== "notifications" && (
+          <Pressable
+            style={styles.bellButton}
+            onPress={() => navigate("notifications")}
+            hitSlop={10}
+            accessibilityLabel={unreadCount ? `Notifications, ${unreadCount} unread` : "Notifications"}
+          >
+            <Text style={styles.bellIcon}>🔔</Text>
+            {unreadCount > 0 && (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{unreadCount > 9 ? "9+" : unreadCount}</Text>
+              </View>
+            )}
+          </Pressable>
         )}
 
         {/* Login has its own large logo */}
@@ -338,6 +413,28 @@ const styles = StyleSheet.create({
 
   },
 
+
+  bellButton: {
+    position: "absolute",
+    right: 16,
+    top: 44,
+    zIndex: 1,
+    padding: 4,
+  },
+  bellIcon: { fontSize: 26 },
+  badge: {
+    position: "absolute",
+    top: -2,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    backgroundColor: "#E4572E",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeText: { color: "#FFF", fontSize: 11, fontWeight: "700" },
 
   mainContent: {
     flex: 1,

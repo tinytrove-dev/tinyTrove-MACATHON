@@ -52,13 +52,25 @@
         }
       ],
       "expo-secure-store",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-notifications",
+        {
+          "color": "#71A5D3"
+        }
+      ]
     ],
     "extra": {
       "eas": {
         "projectId": "65a1f61b-4df1-49ab-91fb-04941b60c96d"
       }
     },
-    "owner": "cameron77"
+    "owner": "cameron77",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/65a1f61b-4df1-49ab-91fb-04941b60c96d"
+    }
   }
 }

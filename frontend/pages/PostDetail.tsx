@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet, Image, ScrollView, ActivityIndicator, Pressable, TextInput, KeyboardAvoidingView, Platform, Alert } from "react-native";
 import { contentApi } from "../lib/contentApi";
 import { postApi } from "../lib/postApi";
+import { notificationApi, registerForPush } from "../lib/notifications";
 import PostChecks from "../components/PostChecks";
 import StockBanner from "../components/StockBanner";
 
@@ -12,6 +13,7 @@ export default function PostDetail({ post, userId, onBack, onOpenStore, onRequir
   const [comments, setComments] = useState<any[]>([]);
   const [commentText, setCommentText] = useState("");
   const [sendingComment, setSendingComment] = useState(false);
+  const [following, setFollowing] = useState(false);
 
   useEffect(() => {
     if (post?.id) {
@@ -32,6 +34,7 @@ export default function PostDetail({ post, userId, onBack, onOpenStore, onRequir
         contentApi.getComments(post.id),
       ]);
       setPostData(postResult);
+      setFollowing(!!postResult?.following);
       setComments(commentsResult);
     } catch (err: any) {
       console.error("Post detail fetch error", err);
@@ -55,6 +58,24 @@ export default function PostDetail({ post, userId, onBack, onOpenStore, onRequir
       Alert.alert("Error", err.response?.data?.error || "Could not post comment");
     } finally {
       setSendingComment(false);
+    }
+  };
+
+  // Notify me when this sells out, comes back in stock, or gets a comment
+  const toggleFollow = async () => {
+    if (!userId) return onRequireSignIn?.();
+    const next = !following;
+    setFollowing(next); // show it straight away; undone below if it fails
+    try {
+      if (next) {
+        await notificationApi.followPost(post.id);
+        registerForPush({ ask: true });
+      } else {
+        await notificationApi.unfollowPost(post.id);
+      }
+    } catch (err: any) {
+      setFollowing(!next);
+      Alert.alert("Error", err.response?.data?.error || "Could not update notifications for this post");
     }
   };
 
@@ -130,7 +151,16 @@ export default function PostDetail({ post, userId, onBack, onOpenStore, onRequir
           ) : (
             <View style={styles.avatarPlaceholder} />
           )}
-          <Text style={styles.userName}>{displayName}</Text>
+          <Text style={styles.userName} numberOfLines={1}>{displayName}</Text>
+          <Pressable
+            style={[styles.followButton, following && styles.followButtonOn]}
+            onPress={toggleFollow}
+            accessibilityLabel={following ? "Stop notifications for this post" : "Get notified about this post"}
+          >
+            <Text style={[styles.followText, following && styles.followTextOn]}>
+              {following ? "🔔 Following" : "🔕 Follow"}
+            </Text>
+          </Pressable>
         </View>
 
         {postData.photo_url ? (
@@ -297,7 +327,20 @@ const styles = StyleSheet.create({
     marginLeft: 10,
     fontSize: 22,
     color: "#2A211D",
+    flex: 1,
   },
+  followButton: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: "#8C5A3C",
+    backgroundColor: "#FFF",
+    marginLeft: 8,
+  },
+  followButtonOn: { backgroundColor: "#71A5D3", borderColor: "#71A5D3" },
+  followText: { fontSize: 14, fontWeight: "600", color: "#2A211D" },
+  followTextOn: { color: "#FFF8F0" },
   photoFrame: {
     borderRadius: 10,
     overflow: "hidden",

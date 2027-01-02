@@ -1,4 +1,5 @@
 import { TAG_SELECT, withCommunity } from "./contentController.js";
+import { notifyNewPost } from "../lib/notify.js";
 
 export const createPost = async (req, res) => {
   try {
@@ -68,8 +69,17 @@ export const createPost = async (req, res) => {
 
     if (tagError) throw tagError;
 
+    // You hear about sell-outs and comments on your own finds
+    const { error: followError } = await req.supabase
+      .from("post_follows")
+      .insert([{ user_id: userId, post_id: postData[0].id }]);
+    if (followError) console.error("Auto-follow failed:", followError.message);
+
     // 5. Send the newly created post data back to the app
     res.status(201).json(postData);
+
+    // 6. Tell people with alerts for these tags (after responding, so it can't slow posting)
+    notifyNewPost(postData[0], tagRows.map((row) => row.tag_id));
 
   } catch (err) {
     console.error("Server Error:", err);

@@ -1,4 +1,5 @@
 import { distanceMetres, getStoreLocation } from "../lib/geocode.js";
+import { notifyStockChange, notifyComment } from "../lib/notify.js";
 
 const MAX_COMMENT_LENGTH = 500;
 const CHECK_STATUSES = ["validated", "sold_out", "not_real"];
@@ -149,6 +150,9 @@ export const setCheck = async (req, res) => {
       return res.status(429).json({ error: "You've already changed your check on this post. Try again in a few hours." });
     }
 
+    // To tell followers if this check flips the post to sold out / in stock
+    const before = await getCheckSummary(req.supabase, postId, req.user.id);
+
     const { error } = await req.supabase
       .from("post_checks")
       .upsert(
@@ -164,7 +168,9 @@ export const setCheck = async (req, res) => {
 
     if (logError) console.error("Failed to log check event:", logError);
 
-    res.json(await getCheckSummary(req.supabase, postId, req.user.id));
+    const after = await getCheckSummary(req.supabase, postId, req.user.id);
+    res.json(after);
+    notifyStockChange(postId, req.user.id, before.stock_status, after.stock_status);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -173,6 +179,7 @@ export const setCheck = async (req, res) => {
 export const clearCheck = async (req, res) => {
   try {
     const { postId } = req.params;
+    const before = await getCheckSummary(req.supabase, postId, req.user.id);
 
     const { error } = await req.supabase
       .from("post_checks")
@@ -182,7 +189,9 @@ export const clearCheck = async (req, res) => {
 
     if (error) return res.status(400).json({ error: error.message });
 
-    res.json(await getCheckSummary(req.supabase, postId, req.user.id));
+    const after = await getCheckSummary(req.supabase, postId, req.user.id);
+    res.json(after);
+    notifyStockChange(postId, req.user.id, before.stock_status, after.stock_status);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -225,6 +234,7 @@ export const addComment = async (req, res) => {
     if (error) return res.status(400).json({ error: error.message });
 
     res.status(201).json(data);
+    notifyComment(req.params.postId, req.user.id, data.profiles?.display_name || data.profiles?.username, body);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

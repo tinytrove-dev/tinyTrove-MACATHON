@@ -2,12 +2,24 @@ import React, { useEffect, useMemo, useState } from "react";
 import { View, Text, StyleSheet, Image, ImageSourcePropType, FlatList, Pressable } from "react-native";
 import Button from "../components/button";
 import { contentApi } from "../lib/contentApi";
+import { notificationApi } from "../lib/notifications";
+import TagAlertSheet from "../components/TagAlertSheet";
 
 
 
-export default function TreasureDetail({ treasure, onBack, onPostSelect, onFindLocations }) {
+export default function TreasureDetail({ treasure, userId, onBack, onPostSelect, onFindLocations, onRequireSignIn }) {
   const [posts, setPosts] = useState<any[]>([]);
   const [community, setCommunity] = useState<any>(null);
+  const [alert, setAlert] = useState<any>(null); // your alert for this tag
+  const [alertSheetOpen, setAlertSheetOpen] = useState(false);
+
+  useEffect(() => {
+    setAlert(null);
+    if (!userId || !treasure?.id) return;
+    notificationApi.getTagAlert(treasure.id).then(setAlert).catch(() => {});
+  }, [treasure?.id, userId]);
+
+  const openAlerts = () => (userId ? setAlertSheetOpen(true) : onRequireSignIn?.());
 
   useEffect(() => {
     if (treasure?.id) {
@@ -116,6 +128,17 @@ export default function TreasureDetail({ treasure, onBack, onPostSelect, onFindL
           <Text style={styles.name}>{title}</Text>
           {descriptor ? <Text style={styles.descriptor}>{descriptor}</Text> : null}
         </View>
+
+        <Pressable
+          style={[styles.alertButton, alert && styles.alertButtonOn]}
+          onPress={openAlerts}
+          accessibilityLabel={alert ? `Alerts on for ${title}` : `Get alerts for ${title}`}
+        >
+          <Text style={styles.alertIcon}>{alert ? "🔔" : "🔕"}</Text>
+          <Text style={[styles.alertLabel, alert && styles.alertLabelOn]}>
+            {alert ? (alert.radius_km != null ? `${Number(alert.radius_km)} km` : "On") : "Alert me"}
+          </Text>
+        </Pressable>
       </View>
 
       <View style={styles.middle}>
@@ -132,6 +155,7 @@ export default function TreasureDetail({ treasure, onBack, onPostSelect, onFindL
   );
 
   return (
+    <>
     <FlatList
       data={images}
       keyExtractor={(item) => item.id}
@@ -154,6 +178,13 @@ export default function TreasureDetail({ treasure, onBack, onPostSelect, onFindL
       contentContainerStyle={styles.gridContainer}
       style={styles.page}
     />
+    <TagAlertSheet
+      visible={alertSheetOpen}
+      tag={{ id: treasure.id, name: title }}
+      onClose={() => setAlertSheetOpen(false)}
+      onChange={setAlert}
+    />
+    </>
   );
 }
 
@@ -222,5 +253,20 @@ const styles = StyleSheet.create({
   gridItem: { flex: 1/3, aspectRatio: 1, padding: 1 },
   gridImage: { width: '100%', height: '100%', borderRadius: 8 },
   gridContainer: { padding: 10 },
+  alertButton: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: "#8C5A3C",
+    backgroundColor: "#FFF",
+    minWidth: 72,
+  },
+  alertButtonOn: { backgroundColor: "#71A5D3", borderColor: "#71A5D3" },
+  alertIcon: { fontSize: 20 },
+  alertLabel: { fontSize: 12, fontWeight: "600", color: "#2A211D", marginTop: 2 },
+  alertLabelOn: { color: "#FFF8F0" },
   emptyText: { textAlign: 'center', marginTop: 50, color: '#999' },
 });

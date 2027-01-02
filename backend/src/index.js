@@ -3,6 +3,7 @@ import userAuthRoutes from "./routes/userAuthRoute.js";
 import postRoutes from "./routes/postRoute.js";
 import contentRoutes from "./routes/contentRoute.js";
 import feedRoutes from "./routes/feedRoute.js";
+import notificationRoutes from "./routes/notificationRoute.js";
 import cors from "cors";
 
 const app = express();
@@ -18,6 +19,7 @@ app.use("/api/user-auth", userAuthRoutes);
 app.use("/api/post", postRoutes);
 app.use("/api/content", contentRoutes);
 app.use("/api/feed", feedRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 const port = process.env.PORT || 3000;
 

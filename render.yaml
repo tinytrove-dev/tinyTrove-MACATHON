@@ -15,3 +15,6 @@ services:
         sync: false
       - key: GOOGLE_MAPS_API_KEY
         sync: false
+      # Secret key: lets the server send notifications to other users. Never put it in the app.
+      - key: SUPABASE_SECRET_KEY
+        sync: false
